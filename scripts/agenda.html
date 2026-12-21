@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>微信日程</title>
+<style>
+:root{color-scheme:light;--ink:#24312d;--muted:#576862;--line:#dbe3df;--accent:#266655;--page:#f4f7f6;--paper:#fff;font-family:Inter,"Segoe UI","Microsoft YaHei UI",sans-serif}
+*{box-sizing:border-box}body{margin:0;background:var(--page);color:var(--ink)}main{margin:0 auto;max-width:1000px;padding:30px 20px 48px}h1{font-size:27px;margin:0 0 5px}h2{font-size:16px;margin:0}p{margin:0;color:var(--muted)}.top,.weekbar,.cardhead{display:flex;align-items:center;justify-content:space-between;gap:12px}.panel{background:var(--paper);border:1px solid var(--line);border-radius:12px;margin:20px 0;padding:16px}.weekbar{margin-bottom:12px}.actions{display:flex;gap:6px}button{background:#fff;color:var(--ink);border:1px solid var(--line);border-radius:7px;padding:6px 11px;cursor:pointer;font:inherit}button:hover,button:focus-visible{border-color:var(--accent)}.week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}.day{display:flex;flex-direction:column;align-items:center;gap:4px;min-height:66px;padding:8px 2px}.day b{font-size:19px}.day small{font-size:11px;color:var(--muted)}.day[aria-pressed=true]{background:#e2efe9;border-color:var(--accent)}.day[data-today=true] b{color:var(--accent)}.cards{display:grid;gap:8px;margin-top:12px}.card{border:1px solid var(--line);border-radius:8px;padding:11px 13px}.cardhead{align-items:flex-start;justify-content:flex-start}.time{font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--accent);font-size:13px;min-width:98px}.title{margin:0;font-size:15px;overflow-wrap:anywhere}.tag{color:#395c4f;background:#ecf3ef;border-radius:4px;padding:2px 6px;font-size:11px;white-space:nowrap;margin-left:auto}.pending{color:#82530f;background:#fff0d3}.optional{color:#505d70;background:#eef1f5}details{font-size:12px;color:var(--muted);margin-top:7px}summary{cursor:pointer}.source{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0}.empty{padding:12px 0;font-size:14px}.sources{margin-top:10px}.sources ul{margin:6px 0;padding-left:20px}.sources li{line-height:1.7}.stale{color:#82530f}@media(max-width:520px){main{padding:20px 10px}.panel{padding:10px}.time{min-width:0}.cardhead{flex-wrap:wrap}.day b{font-size:16px}}
+.time{white-space:normal;overflow-wrap:anywhere}.condition{margin-top:6px;line-height:1.6;font-size:13px;overflow-wrap:anywhere}
+</style>
+<main>
+  <header class="top"><div><h1>微信日程</h1><p id="updated"></p></div></header>
+  <section class="panel" aria-label="周日历">
+    <div class="weekbar"><h2 id="week-title"></h2><div class="actions">
+      <button id="prev" type="button" aria-label="上一周">‹</button><button id="today" type="button">今天</button><button id="next" type="button" aria-label="下一周">›</button>
+    </div></div>
+    <div id="week" class="week"></div>
+  </section>
+  <section class="panel"><div class="top"><h2 id="agenda-title">近期安排</h2><button type="button" id="all" hidden>显示本周及以后</button></div><div id="agenda" class="cards"></div></section>
+  <section id="review-section" class="panel" hidden><h2>待确认</h2><div id="review" class="cards"></div></section>
+  <details id="optional-section" class="panel" hidden><summary>自愿活动</summary><div id="optional" class="cards"></div></details>
+  <details class="sources"><summary>同步来源</summary><ul id="sources"></ul></details>
+</main>
+<script>
+const data = /* AGENDA_DATA */;
+const DAY = 86400000;
+const iso = t => new Date(t).toISOString().slice(0,10);
+const time = s => Date.parse(s + 'T00:00:00Z');
+const make = (tag, value, cls) => {
+  const e = document.createElement(tag);
+  if (value) e.textContent = value;
+  if (cls) e.className = cls;
+  return e;
+};
+const $ = id => document.getElementById(id);
+// 旧的本地页面重新打开时，按北京时间隐藏已结束的日程，保留原始更新时间。
+const now = () => new Date(Date.now()+8*3600000).toISOString().slice(0,16).replace('T',' ');
+const today = () => now().slice(0,10);
+const lastDay = e => e.end_date || e.date;
+const covers = (e,d) => e.date && e.date<=d && d<=lastDay(e);
+let anchor = time(today());
+let selected = null;
+const titles = ['一','二','三','四','五','六','日'];
+const missingGroups = data.sources.filter(s => s.state !== '已读取').length;
+const unreadGroups = data.sources.filter(s => s.state !== '已读取' && s.read_completed !== true).length;
+$('updated').textContent = '北京时间 ' + data.updated + ' 更新' + (unreadGroups ? ' · 有会话未完成本轮读取' : missingGroups ? ' · 完整范围未验证' : '');
+if (missingGroups) $('updated').className = 'stale';
+for (const group of data.sources) {
+  const lastFresh = group.state !== '已读取' && group.last_fresh_at ? ' · 上次完整更新 ' + group.last_fresh_at.slice(5,16).replace('T',' ') : '';
+  const lastRead = group.last_read_at ? ' · 上次本机读取 ' + group.last_read_at.slice(0,16).replace('T',' ') : '';
+  $('sources').append(make('li', group.name + ' · ' + group.state + lastRead + lastFresh));
+}
+function formatRange(e, day) {
+  if (!e.date) return '时间待定';
+  const withYear = e.date.slice(0,4)!==day.slice(0,4) || e.date.slice(0,4)!==lastDay(e).slice(0,4);
+  const stamp = d => d.slice(withYear ? 0 : 5).replaceAll('-', '/');
+  const start = stamp(e.date) + (e.time ? ' ' + e.time : '');
+  if (lastDay(e)!==e.date) return start + ' 至 ' + stamp(e.end_date) + (e.end_time ? ' ' + e.end_time : '');
+  if (e.end_time) return start + ' 至 ' + e.end_time;
+  return e.time ? start : start + ' 时间待定';
+}
+function writeCards(destination, rows, empty, day) {
+  destination.replaceChildren();
+  if (!rows.length) destination.append(make('p', empty, 'empty'));
+  for (const e of rows) {
+    const card = make('article', '', 'card');
+    const top = make('div', '', 'cardhead');
+    const title = e.phase && !e.title.includes(e.phase) ? e.title + ' · ' + e.phase : e.title;
+    top.append(make('span',formatRange(e,day),'time'),make('h3',title,'title'),
+      make('span',e.category,'tag ' + (e.category === '待确认' ? 'pending' : e.category === '自愿' ? 'optional' : '')));
+    const source = make('details');
+    const origins = e.origins?.length ? e.origins : [{group:e.group, sent_at:e.sent_at, excerpt:e.source}];
+    const groups = [...new Set(origins.map(origin => origin.group))];
+    source.append(make('summary', groups.join('、')));
+    for (const origin of origins) {
+      const when = origin.sent_at ? ' · ' + origin.sent_at.slice(5,16) : '';
+      const heading = origin.original_title && origin.original_title!==origin.excerpt ? origin.original_title+'\n' : '';
+      source.append(make('p',origin.group + when + '\n' + heading + (origin.excerpt || ''),'source'));
+    }
+    card.append(top);
+    if (e.review_reason) card.append(make('p',e.review_reason,'condition stale'));
+    if (e.location) card.append(make('p',e.location,'condition'));
+    for (const line of new Set(e.conditions || [])) card.append(make('p',line,'condition'));
+    card.append(source);
+    destination.append(card);
+  }
+}
+function render() {
+  const clock = now(), day = clock.slice(0,10);
+  const active = data.events.filter(e => {
+    if (lastDay(e)) return lastDay(e)>day || (lastDay(e)===day && (!e.end_time || e.end_time>clock.slice(11)));
+    const latest = (e.origins || []).reduce((ms,o) => Math.max(ms,Number(o.outer_timestamp_ms)||0),0);
+    return !latest || latest>=Date.now()-7*DAY;
+  });
+  const regular = active.filter(e => e.date && (e.category==='安排' || e.category==='截止'));
+  const monday = anchor - ((new Date(anchor).getUTCDay() + 6) % 7) * DAY;
+  $('week-title').textContent = iso(monday) + ' 至 ' + iso(monday+6*DAY);
+  $('week').replaceChildren();
+  for(let i=0;i<7;i++) {
+    const d = iso(monday + i*DAY);
+    const n = regular.filter(e=>covers(e,d)).length;
+    const b = make('button','','day');
+    b.type = 'button';
+    b.dataset.today = String(d===day);
+    b.setAttribute('aria-pressed',String(d===selected));
+    b.append(make('small','周'+titles[i]),make('b',String(Number(d.slice(8)))),make('small',n ? n+' 项' : ''));
+    b.onclick = () => { selected = selected===d ? null : d; render(); };
+    $('week').append(b);
+  }
+  const floor = iso(Math.max(monday,time(day)));
+  const inView = e => selected ? covers(e,selected) : !e.date || lastDay(e)>=floor;
+  const review = active.filter(e => inView(e) && (e.category==='待确认' || (!e.date && e.category!=='自愿')));
+  const optional = active.filter(e => inView(e) && e.category==='自愿');
+  $('agenda-title').textContent = selected || '近期安排';
+  $('all').hidden = !selected;
+  writeCards($('agenda'),regular.filter(inView),'暂无识别到的安排',day);
+  $('review-section').hidden=!review.length;
+  writeCards($('review'),review,'暂无待确认事项',day);
+  $('optional-section').hidden=!optional.length;
+  writeCards($('optional'),optional,'暂无自愿活动',day);
+}
+$('prev').onclick=()=>{anchor-=7*DAY;selected=null;render()};
+$('next').onclick=()=>{anchor+=7*DAY;selected=null;render()};
+$('today').onclick=()=>{anchor=time(today());selected=null;render()};
+$('all').onclick=()=>{selected=null;render()};
+render();
+</script>
+</html>

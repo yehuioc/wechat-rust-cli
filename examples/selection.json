@@ -1,0 +1,20 @@
+{
+  "account_id": "demo",
+  "conversation_id": "class",
+  "selection_id": "aa723e376a9b47a89b327fa5320c9912",
+  "expected_count": 2,
+  "messages": [
+    {
+      "account_id": "demo", "conversation_id": "class", "id": "m1",
+      "direction": "incoming", "sender_id": "other", "sender_name": "小林",
+      "timestamp_ms": 1795996800000, "kind": "text", "media": [],
+      "text": "请确认本周的演示安排。"
+    },
+    {
+      "account_id": "demo", "conversation_id": "class", "id": "m2",
+      "direction": "outgoing", "sender_id": "demo", "sender_name": "我",
+      "timestamp_ms": 1795996860000, "kind": "other", "media": [],
+      "text": "<appmsg><type>19</type><recorditem><recordinfo><datalist count='1'><dataitem datatype='1'><sourcename>小周</sourcename><datadesc>演示改到周五下午三点，地点仍是二楼会议室。</datadesc></dataitem></datalist></recordinfo></recorditem></appmsg>"
+    }
+  ]
+}
